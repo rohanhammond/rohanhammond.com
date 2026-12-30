@@ -242,15 +242,17 @@ nav:not([hidden]){bottom:4px;transform:translateX(-50%) scale(.78);transform-ori
 }
 @media(max-width:760px){
 .headline h2{font-size:11vw}
-body section .grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:24px 10px!important}
-body section .grid article{grid-column:auto!important}
-body section .grid article .photo{aspect-ratio:1.18!important}
-body section .grid article>div{margin-top:8px}
-body section .grid strong{font-size:15px}
-body section .grid .number{display:none}
-body section .grid .seat{font-size:9px}
-.v4 section .grid strong{font-size:18px}
 nav span{display:none}
+}
+@media(max-width:760px),(max-height:540px) and (max-width:980px){
+#campaign-media .grid{grid-template-columns:minmax(0,1fr);gap:clamp(30px,7vw,48px)}
+#campaign-media .grid article{grid-column:auto}
+#campaign-media .grid article .photo{aspect-ratio:1.48}
+#campaign-media .grid article>div{margin-top:10px;gap:5px 12px;align-items:center}
+#campaign-media .grid strong{font-size:clamp(18px,4.9vw,24px)}
+#campaign-media .grid .number{display:none}
+#campaign-media .grid .seat{font-size:clamp(10px,2.6vw,13px);width:auto;text-align:right}
+.v4 section .grid strong{font-size:18px}
 }
 @media(prefers-reduced-motion:reduce){article{opacity:1;transform:none}}
 /* Name and navigation */
