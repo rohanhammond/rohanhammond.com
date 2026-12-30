@@ -52,6 +52,15 @@ export function setupShowcase(dialog){
    }
    return card
   })
+  // Give the glass its own opacity layer so dragging never changes an
+  // inherited style on the playing video or its controls.
+  const glass=mobile?cards.map(card=>{
+   const pane=document.createElement('i')
+   pane.setAttribute('aria-hidden','true')
+   card.append(pane)
+   return pane
+  }):null
+  const icons=cards.map(card=>card.querySelector('span'))
   const videos=cards.map(c=>c.querySelector('video'))
   const count=clips.length
   const wrap=x=>((x%count)+count)%count
@@ -62,6 +71,13 @@ export function setupShowcase(dialog){
    cards.forEach((card,i)=>{
     const delta=distance(i,x),amount=Math.abs(delta),depth=Math.min(1,amount)
     if(mobile){
+     if(amount>=1.25){
+      if(card.style.opacity!=='0'){
+       card.style.opacity=0
+       card.style.pointerEvents='none'
+      }
+      return
+     }
      // Keep the same four surfaces throughout the loop. Only an invisible
      // card changes sides. The front pair clear each other before swapping.
      const side=Math.sign(delta)
@@ -72,8 +88,9 @@ export function setupShowcase(dialog){
      card.style.transform=`translateX(${offset}%) perspective(640px) rotateY(${side*42*turn}deg) scale(${scale})`
      card.style.opacity=Math.max(0,Math.min(1,(1.25-amount)*4))
      card.style.zIndex=amount<.5?'2':'1'
-     card.style.setProperty('--depth',turn*turn)
-     card.style.pointerEvents=amount>=1.25?'none':'auto'
+     glass[i].style.opacity=turn*turn
+     icons[i].style.opacity=Math.max(0,1-3*turn*turn)
+     card.style.pointerEvents='auto'
      return
     }
     // Meet edge to edge before swapping layers, then tuck behind the centre.
@@ -165,14 +182,19 @@ export function setupShowcase(dialog){
    if(focusCard&&!mobile)cards[index].focus({preventScroll:true})
    series.querySelector('small').textContent='0'+(index+1)+' / 0'+count
    const start=performance.now()
-   // Critically damped motion, starting with the release velocity in reels/s.
+   // The desktop spring and mobile ease both use reels per second.
    const gap=from-target
-   const rate=mobile?15:11
-   const speed=mobile?Math.sign(-gap)*Math.min(Math.abs(gap)*rate,Math.max(0,Math.sign(-gap)*velocity)):Math.max(-6,Math.min(6,velocity))
+   const rate=11,duration=mobile ? .48 : .85
+   const speed=mobile?Math.sign(-gap)*Math.min(Math.abs(gap)*2.5/duration,Math.max(0,Math.sign(-gap)*velocity)):Math.max(-6,Math.min(6,velocity))
    function tick(now){
     const t=Math.max(0,now-start)/1000
-    const remaining=(gap+(speed+rate*gap)*t)*Math.exp(-rate*t)
-    if(t>=(mobile ? .59 : .85)||reduced.matches){paint(target);return}
+    // A quintic ease preserves the last visible speed at lift, with no
+    // acceleration jump at either end. Bound the tangent to avoid overshoot.
+    const u=Math.min(1,t/duration)
+    const remaining=mobile
+     ? (1-u)**3*(gap*(1+3*u+6*u*u)+speed*duration*u*(1+3*u))
+     : (gap+(speed+rate*gap)*t)*Math.exp(-rate*t)
+    if(t>=duration||reduced.matches){paint(target);return}
     paint(target+remaining)
     frame=requestAnimationFrame(tick)
    }
@@ -216,16 +238,33 @@ export function setupShowcase(dialog){
    step(target-origin,v)
   }
   if(mobile){
-   // Read finger coordinates only. A single animation frame writes all
-   // transforms, with no scrolling, layout reads or media loads in the drag.
+   // Touch events and display frames arrive at different rates. Sample
+   // the path at a consistent time between events, including on ProMotion.
    function follow(now){
-    if(!drag?.touch||!dragged)return
-    const goal=drag.base+drag.travel
-    const dt=Math.max(1,now-drag.paintTime)
-    drag.paintTime=now
-    const gap=goal-position
-    if(Math.abs(gap)<.0005){paint(goal);frame=0;return}
-    paint(position+gap*(1-Math.exp(-dt/20)))
+    const g=drag
+    if(!g?.touch||!dragged)return
+    const time=now-13
+    const path=g.path
+    while(path.length>2&&path[1].time<=time)path.shift()
+    const [a,b]=path
+    const progress=Math.min(1,Math.max(0,(time-a.time)/Math.max(1,b.time-a.time)))
+    // Bridge a late sample by at most 6px, then stop predicting.
+    const lead=a.initial ? 0 : Math.max(0,Math.min(22,time-b.time))
+    const limit=6/g.width
+    const slope=(b.travel-a.travel)/Math.max(8,b.time-a.time)
+    const prediction=Math.max(-limit,Math.min(limit,slope*lead))
+    const goal=g.base+Math.max(-1,Math.min(1,a.travel+(b.travel-a.travel)*progress+prediction))
+    const dt=Math.min(34,Math.max(1,now-g.paintTime))
+    g.paintTime=now
+    const next=position+(goal-position)*(1-Math.exp(-dt/11))
+    g.visibleSpeed=(next-position)*1000/dt
+    if(time>=b.time+22&&Math.abs(goal-next)<.0005){
+     paint(goal)
+     g.visibleSpeed=0
+     frame=0
+     return
+    }
+    paint(next)
     frame=requestAnimationFrame(follow)
    }
    function lift(e){
@@ -242,7 +281,7 @@ export function setupShowcase(dialog){
     const advance=Math.abs(g.travel)>.21||flick
     const target=e.type==='touchcancel'?Math.round(position):
      advance?Math.round(g.base)+Math.sign(g.travel):Math.round(g.base)
-    step(target-(index+Math.round((position-index)/count)*count),speed)
+    step(target-(index+Math.round((position-index)/count)*count),speed?g.visibleSpeed:0)
    }
    stage.addEventListener('touchstart',e=>{
     if(e.touches.length!==1){lift({type:'touchcancel'});return}
@@ -261,7 +300,9 @@ export function setupShowcase(dialog){
      cancelAnimationFrame(frame)
      frame=0
      drag.base=position
-     drag.paintTime=performance.now()-5
+     drag.paintTime=performance.now()
+     drag.visibleSpeed=0
+     drag.path=[{initial:true,time:Math.min(e.timeStamp-14,Math.max(drag.last,e.timeStamp-32)),travel:0}]
     }
     // Cancel Safari's sideways page pan only after locking to a reel.
     if(e.cancelable)e.preventDefault()
@@ -270,6 +311,7 @@ export function setupShowcase(dialog){
     drag.velocity+=.5*(speed-drag.velocity)
     drag.last=e.timeStamp
     drag.travel=travel
+    if(!reduced.matches)drag.path.push({time:e.timeStamp,travel})
     if(!frame&&!reduced.matches)frame=requestAnimationFrame(follow)
    },{passive:false})
    stage.addEventListener('touchend',lift,{passive:true})

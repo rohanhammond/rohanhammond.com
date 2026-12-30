@@ -392,7 +392,9 @@ dialog:has(.about) .close{position:fixed;top:14px;right:14px;width:44px;height:4
 .stage.touch-deck{overflow:clip;touch-action:pan-y pinch-zoom;padding-block:16px;margin-block:-16px;-webkit-user-select:none;-webkit-touch-callout:none}
 .touch-deck .reel{width:60%;touch-action:pan-y pinch-zoom;will-change:transform,opacity;box-shadow:0 12px 24px -9px #14221b55,0 2px 4px #0002}
 .touch-deck .reel video{filter:none;transform:none}
-.touch-deck .reel:after{background:linear-gradient(112deg,#fffd,#ffffff55 30%,#e6eff62b 63%,#fff9);box-shadow:inset 0 0 0 1px #fffe,inset 0 0 18px #fff7;will-change:opacity}
+.touch-deck .reel:after{content:none}
+.touch-deck .reel span{backdrop-filter:none}
+.touch-deck .reel>i{position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(112deg,#fffd,#ffffff55 30%,#e6eff62b 63%,#fff9);box-shadow:inset 0 0 0 1px #fffe,inset 0 0 18px #fff7;will-change:opacity}
 .touch-deck .reel:not(.watch) span{opacity:0}
 @media(max-width:760px){.stage.touch-deck{margin-inline:-5%}}
 .reel .play,.reel.needs-tap span path:not(.play){display:none}
