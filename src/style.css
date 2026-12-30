@@ -385,7 +385,8 @@ dialog:has(.about) .close{position:fixed;top:14px;right:14px;width:44px;height:4
 }
 
 /* Let iOS scroll the actual reels, including while video is loading. */
-.stage.native{display:flex;position:relative;justify-content:flex-start;align-items:center;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;touch-action:auto;scrollbar-width:none;padding-block:16px;margin-block:-16px;--card:60%;-webkit-user-select:none}
+.stage.native{display:flex;position:relative;justify-content:flex-start;align-items:center;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;touch-action:pan-y pinch-zoom;scrollbar-width:none;padding-block:16px;margin-block:-16px;--card:60%;-webkit-user-select:none}
+.stage.native.dragging{scroll-snap-type:none;scroll-behavior:auto}
 .stage.native::-webkit-scrollbar{display:none}
 .native .reel-slot{flex:0 0 var(--card);min-width:0;scroll-snap-align:center;scroll-snap-stop:always}
 .native .reel-slot:first-child{margin-left:calc((100% - var(--card))/2)}

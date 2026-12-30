@@ -125,8 +125,7 @@ export function setupShowcase(dialog){
     })
    })
   }
-  // The browser owns touch tracking and momentum. The end caps are
-  // poster-only copies, so wrapping never starts a second video.
+  // Touch and trackpad share the same scroll position and 3D artwork.
   function nativeTrack(){
    stage.classList.add('native')
    function cap(i){
@@ -170,7 +169,7 @@ export function setupShowcase(dialog){
    }
    function finish(){
     clearTimeout(timer)
-    if(held||!stage.isConnected||!pitch)return
+    if(held||glide||!stage.isConnected||!pitch)return
     const slot=Math.round(stage.scrollLeft/pitch)
     const next=wrap(slot-1)
     scrolling=false
@@ -184,13 +183,71 @@ export function setupShowcase(dialog){
     clearTimeout(timer)
     timer=setTimeout(finish,140)
    }
-   stage.addEventListener('touchstart',()=>{held=true;clearTimeout(timer)},{passive:true})
-   const lift=()=>{
-    held=false
-    // Retry synchronously while Safari still has a user gesture.
-    if(!scrolling&&current().paused&&current().muted&&!reduced.matches)update()
-    wait()
+   // Own horizontal finger movement, leaving vertical pans to the page.
+   // Disable CSS snapping during the gesture so short swipes work too.
+   let finger,glide=0,suppressClick=false
+   function settleTo(slot){
+    const start=performance.now(),from=stage.scrollLeft,to=at(slot)
+    const duration=reduced.matches?0:Math.min(340,160+Math.abs(to-from)*.85)
+    function tick(now){
+     const t=duration?Math.min(1,Math.max(0,(now-start)/duration)):1
+     stage.scrollLeft=to+(from-to)*(1-t)**3
+     if(t<1){glide=requestAnimationFrame(tick);return}
+     glide=0
+     stage.classList.remove('dragging')
+     finish()
+    }
+    glide=requestAnimationFrame(tick)
    }
+   function lift(e){
+    const g=finger
+    finger=null
+    held=false
+    if(g?.horizontal){
+     const speed=e.timeStamp-g.time<90?g.speed:0
+     const travel=stage.scrollLeft-g.start
+     const advance=Math.abs(travel)>pitch*.21||Math.abs(speed)>.32&&Math.abs(travel)>12
+     const slot=advance&&e.type!=='touchcancel'?g.slot+Math.sign(travel):g.slot
+     settleTo(Math.max(0,Math.min(count+1,slot)))
+    }else{
+     if(!scrolling&&current().paused&&current().muted&&!reduced.matches)update()
+     wait()
+    }
+   }
+   stage.addEventListener('touchstart',e=>{
+    if(e.touches.length!==1){lift({type:'touchcancel'});return}
+    suppressClick=false
+    held=true
+    clearTimeout(timer)
+    const {clientX:x,clientY:y}=e.touches[0]
+    finger={x,y,last:x,time:e.timeStamp,speed:0}
+   },{passive:true})
+   stage.addEventListener('touchmove',e=>{
+    const g=finger
+    if(!g||!pitch||e.touches.length!==1)return
+    const {clientX:x,clientY:y}=e.touches[0]
+    const dx=g.x-x,dy=g.y-y
+    if(!g.horizontal){
+     if(Math.max(Math.abs(dx),Math.abs(dy))<5)return
+     if(Math.abs(dy)>Math.abs(dx)){finger=null;return}
+     cancelAnimationFrame(glide)
+     glide=0
+     g.horizontal=true
+     suppressClick=true
+     scrolling=true
+     g.start=stage.scrollLeft
+     g.slot=Math.round(g.start/pitch)
+     stage.classList.add('dragging')
+    }
+    if(e.cancelable)e.preventDefault()
+    g.speed=.4*g.speed+.6*(g.last-x)/Math.max(5,e.timeStamp-g.time)
+    g.last=x
+    g.time=e.timeStamp
+    stage.scrollLeft=Math.max(at(g.slot-1),Math.min(at(g.slot+1),g.start+dx))
+   },{passive:false})
+   stage.addEventListener('click',e=>{
+    if(suppressClick&&e.detail){e.preventDefault();e.stopPropagation()}
+   },true)
    stage.addEventListener('touchend',lift,{passive:true})
    stage.addEventListener('touchcancel',lift,{passive:true})
    stage.addEventListener('scroll',()=>{
@@ -204,10 +261,10 @@ export function setupShowcase(dialog){
    stage.addEventListener('scrollend',finish)
    const resize=new ResizeObserver(()=>{measure();if(!held&&!scrolling)jump(index)})
    resize.observe(stage)
-   abort.signal.addEventListener('abort',()=>{resize.disconnect();cancelAnimationFrame(paintFrame);clearTimeout(timer)})
+   abort.signal.addEventListener('abort',()=>{resize.disconnect();cancelAnimationFrame(glide);cancelAnimationFrame(paintFrame);clearTimeout(timer)})
    jump(index)
    return {
-    busy:()=>held||scrolling,
+    busy:()=>held||scrolling||!!glide,
     go(d){
      scrolling=true
      stage.scrollTo({left:at(index+1+d),behavior:reduced.matches?'instant':'smooth'})
