@@ -383,3 +383,16 @@ dialog:has(.about) .close{position:fixed;top:14px;right:14px;width:44px;height:4
   #showcase .series.visible + .series.visible{animation-delay:.22s}
  }
 }
+
+/* Let iOS scroll the actual reels, including while video is loading. */
+.stage.native{display:flex;position:relative;justify-content:flex-start;align-items:center;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;touch-action:auto;scrollbar-width:none;padding-block:16px;margin-block:-16px;--card:76%;--gap:10px;gap:var(--gap);-webkit-user-select:none}
+.stage.native::-webkit-scrollbar{display:none}
+.native .reel{flex:0 0 var(--card);width:var(--card);scroll-snap-align:center;scroll-snap-stop:always;--depth:1;transform:scale(.91);transition:transform .36s;will-change:auto}
+.native .reel:first-child{margin-left:calc((100% - var(--card))/2)}
+.native .reel:last-child{margin-right:calc((100% - var(--card))/2)}
+.native .watch{--depth:0;transform:none}
+.native .cap img{position:absolute;inset:0;filter:blur(4px);pointer-events:none}
+.native .reel video,.native .reel:after{transition:filter .3s,opacity .3s,transform .3s}
+.reel .play,.reel.needs-tap span path:not(.play){display:none}
+.reel.needs-tap span .play{display:block}
+.reel.needs-tap span{inset:50% auto auto 50%;translate:-50% -50%;width:52px;height:52px}

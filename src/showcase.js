@@ -35,8 +35,9 @@ export function setupShowcase(dialog){
   const cards=clips.map((id,i)=>{
    const card=document.createElement('button')
    card.className='reel'
-   card.innerHTML=`<video muted playsinline preload="none" poster="/reels/${id}.jpg"></video>
+   card.innerHTML=`<video muted playsinline webkit-playsinline preload="none" poster="/reels/${id}.jpg"></video>
    <span aria-hidden="true"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path class="play" fill="currentColor" d="M7 4L20 12L7 20Z"/>
     <path d="M3 9h4l5-4v14l-5-4H3Z"/>
     <path class="silent" d="m16 10 5 5m0-5-5 5"/>
     <path class="sound" d="M16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>
@@ -86,24 +87,112 @@ export function setupShowcase(dialog){
    setSound(on)
    update()
   }
+  function needsTap(video,i){
+   if(i!==index||!video.paused)return
+   setSound(false)
+   cards[i].classList.add('needs-tap')
+   cards[i].setAttribute('aria-label','Play '+label+' reel')
+  }
+  videos.forEach((video,i)=>{
+   video.defaultMuted=true
+   video.muted=true
+   video.playsInline=true
+   video.onplaying=()=>{
+    cards[i].classList.remove('needs-tap')
+    if(i===index)setSound(!video.muted)
+   }
+   video.onpause=()=>{
+    if(trackNative&&stage.inView&&!document.hidden&&!dialog.open&&!video.ended&&!drag&&!abort.signal.aborted)needsTap(video,i)
+   }
+  })
   function update(){
    const visible=stage.inView&&!document.hidden&&!dialog.open
    if(!visible&&audible===setSound)setSound(false)
    videos.forEach((video,i)=>{
     if(i!==index||!visible||(reduced.matches&&!watching)||dragged&&drag){
+     video.autoplay=false
      video.pause()
+     if(visible&&i===index&&reduced.matches&&!watching)needsTap(video,i)
      return
     }
+    video.autoplay=!!trackNative&&!watching
     if(!video.hasAttribute('src')){
      const start=reduced.matches?0:previewStart[clips[i]]||0
      video.src=mediaRoot+clips[i]+'.mp4'+(start?'#t='+start:'')
     }
     if(video.paused)video.play().catch(error=>{
-     if(error.name==='NotAllowedError'&&i===index)setSound(false)
+     if(error.name!=='AbortError')needsTap(video,i)
     })
    })
   }
-  function step(d,velocity=0){
+  // The browser owns touch tracking and momentum. The end caps are
+  // poster-only copies, so wrapping never starts a second video.
+  function nativeTrack(){
+   stage.classList.add('native')
+   function cap(i){
+    const b=document.createElement('button')
+    b.className='reel cap'
+    b.tabIndex=-1
+    b.setAttribute('aria-hidden','true')
+    b.innerHTML=`<img src="/reels/${clips[i]}.jpg" alt="">`
+    b.onclick=()=>step(i===0?1:-1)
+    return b
+   }
+   stage.prepend(cap(count-1))
+   stage.append(cap(0))
+   let timer,held=false,scrolling=false
+   const stride=()=>(cards[count-1].offsetLeft-cards[0].offsetLeft)/(count-1)
+   const at=i=>i*stride()
+   const jump=i=>stage.scrollTo({left:at(i+1),behavior:'instant'})
+   function finish(){
+    clearTimeout(timer)
+    if(held||!stage.isConnected||!stride())return
+    const slot=Math.round(stage.scrollLeft/stride())
+    const next=wrap(slot-1)
+    scrolling=false
+    if(slot===0||slot===count+1)jump(next)
+    if(next!==index)step(next-index,0,true)
+    else if(current().ended)step(1)
+    else update()
+   }
+   function wait(){
+    clearTimeout(timer)
+    timer=setTimeout(finish,140)
+   }
+   stage.addEventListener('touchstart',()=>{held=true;clearTimeout(timer)},{passive:true})
+   const lift=()=>{
+    held=false
+    // Retry synchronously while Safari still has a user gesture.
+    if(!scrolling&&current().paused&&current().muted&&!reduced.matches)update()
+    wait()
+   }
+   stage.addEventListener('touchend',lift,{passive:true})
+   stage.addEventListener('touchcancel',lift,{passive:true})
+   stage.addEventListener('scroll',()=>{
+    scrolling=true
+    wait()
+   },{passive:true})
+   stage.addEventListener('scrollend',finish)
+   const resize=new ResizeObserver(()=>{if(!held&&!scrolling)jump(index)})
+   resize.observe(stage)
+   abort.signal.addEventListener('abort',()=>{resize.disconnect();clearTimeout(timer)})
+   jump(index)
+   return {
+    busy:()=>held||scrolling,
+    go(d){
+     scrolling=true
+     stage.scrollTo({left:at(index+1+d),behavior:reduced.matches?'instant':'smooth'})
+     wait()
+    }
+   }
+  }
+  const trackNative=matchMedia('(any-pointer: coarse), (max-width: 760px)').matches?nativeTrack():null
+  function step(d,velocity=0,settled=false){
+   if(trackNative&&d&&!settled){
+    setSound(false)
+    trackNative.go(d)
+    return
+   }
    clearTimeout(wheelTimer)
    wheel=null
    cancelAnimationFrame(frame)
@@ -123,8 +212,9 @@ export function setupShowcase(dialog){
     else card.setAttribute('aria-label','Show '+label+' reel '+(i+1))
     if(current&&d&&videos[i].readyState)videos[i].currentTime=reduced.matches?0:previewStart[clips[i]]||0
    })
-   if(focusCard)cards[index].focus({preventScroll:true})
+   if(focusCard&&!trackNative)cards[index].focus({preventScroll:true})
    series.querySelector('small').textContent='0'+(index+1)+' / 0'+count
+   if(trackNative){update();return}
    const start=performance.now()
    // Critically damped motion, starting with the release velocity in reels/s.
    const gap=from-target
@@ -144,9 +234,9 @@ export function setupShowcase(dialog){
   visibility.observe(stage)
   step(0)
   videos.forEach((video,i)=>{
-   video.onended=()=>{if(i===index&&!drag&&!wheel)step(1)}
+   video.onended=()=>{if(i===index&&!drag&&!wheel&&!trackNative?.busy())step(1)}
    video.ontimeupdate=()=>{
-    if(i===index&&!video.paused&&!watching&&!drag&&!wheel&&video.currentTime>=(previewStart[clips[i]]||0)+7)step(1)
+    if(i===index&&!video.paused&&!watching&&!drag&&!wheel&&!trackNative?.busy()&&video.currentTime>=(previewStart[clips[i]]||0)+7)step(1)
    }
   })
   series.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>step(+b.dataset.step))
@@ -155,6 +245,8 @@ export function setupShowcase(dialog){
     e.preventDefault();e.stopPropagation();step(e.key==='ArrowRight'?1:-1)
    }
   }
+  window.addEventListener('pageshow',update,options)
+  if(trackNative)return
   function gesture(now){
    return {base:position,width:cards[0].offsetWidth,last:now,velocity:0,travel:0}
   }
