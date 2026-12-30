@@ -172,7 +172,10 @@ export function setupShowcase(dialog){
    if(dragged)step(move?Math.sign(dx):0)
    else if(videos[index].ended)step(1)
   }
-  stage.onpointerup=stage.onpointercancel=stage.onlostpointercapture=release
+  stage.onpointerup=stage.onpointercancel=release
+  // Touch starts with implicit capture on the card. Its loss bubbles here
+  // when the stage takes over, while the swipe is still in progress.
+  stage.onlostpointercapture=e=>{if(e.target===stage)release(e)}
   stage.addEventListener('wheel',e=>{
    if(e.ctrlKey||Math.abs(e.deltaX)<=Math.abs(e.deltaY))return
    e.preventDefault()
