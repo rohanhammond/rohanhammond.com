@@ -26,12 +26,14 @@ export function setupShowcase(dialog){
  const modalObserver=new MutationObserver(sync)
  modalObserver.observe(dialog,{attributes:true,attributeFilter:['open']})
  const visibility=new IntersectionObserver(entries=>{
-  for(const entry of entries) entry.target.inView=entry.intersectionRatio>=(entry.target.classList.contains('native') ? .55 : .32)
+  for(const entry of entries) entry.target.inView=entry.intersectionRatio>=(entry.target.classList.contains('touch-deck') ? .55 : .32)
   sync()
  },{threshold:[0,.32,.55]})
  root.querySelectorAll('.series').forEach((series,n)=>{
   const [label,clips]=collections[n]
   const stage=series.querySelector('.stage')
+  const mobile=matchMedia('(any-pointer: coarse), (max-width: 760px)').matches
+  stage.classList.toggle('touch-deck',mobile)
   const cards=clips.map((id,i)=>{
    const card=document.createElement('button')
    card.className='reel'
@@ -59,6 +61,21 @@ export function setupShowcase(dialog){
    position=x
    cards.forEach((card,i)=>{
     const delta=distance(i,x),amount=Math.abs(delta),depth=Math.min(1,amount)
+    if(mobile){
+     // Keep the same four surfaces throughout the loop. Only an invisible
+     // card changes sides. The front pair clear each other before swapping.
+     const side=Math.sign(delta)
+     const turn=Math.sin(depth*Math.PI/2)
+     const shift=Math.sin(Math.min(1,amount/.63)*Math.PI/2)
+     const offset=side*(shift*(side>0?43:46)+Math.max(0,amount-1)*100)
+     const scale=1-.18*turn-.03*Math.sin(depth*Math.PI)
+     card.style.transform=`translateX(${offset}%) perspective(640px) rotateY(${side*42*turn}deg) scale(${scale})`
+     card.style.opacity=Math.max(0,Math.min(1,(1.25-amount)*4))
+     card.style.zIndex=amount<.5?'2':'1'
+     card.style.setProperty('--depth',turn*turn)
+     card.style.pointerEvents=amount>=1.25?'none':'auto'
+     return
+    }
     // Meet edge to edge before swapping layers, then tuck behind the centre.
     const t=Math.max(0,(depth-.5)*2)
     const rest=t*t*(3-2*t)
@@ -102,20 +119,20 @@ export function setupShowcase(dialog){
     if(i===index)setSound(!video.muted)
    }
    video.onpause=()=>{
-    if(trackNative&&stage.inView&&!document.hidden&&!dialog.open&&!video.ended&&!drag&&!abort.signal.aborted)needsTap(video,i)
+    if(mobile&&stage.inView&&!document.hidden&&!dialog.open&&!video.ended&&!drag&&!abort.signal.aborted)needsTap(video,i)
    }
   })
   function update(){
    const visible=stage.inView&&!document.hidden&&!dialog.open
    if(!visible&&audible===setSound)setSound(false)
    videos.forEach((video,i)=>{
-    if(i!==index||!visible||(reduced.matches&&!watching)||dragged&&drag){
+    if(i!==index||!visible||(reduced.matches&&!watching)||!mobile&&dragged&&drag){
      video.autoplay=false
      video.pause()
      if(visible&&i===index&&reduced.matches&&!watching)needsTap(video,i)
      return
     }
-    video.autoplay=!!trackNative&&!watching
+    video.autoplay=!!mobile&&!watching
     if(!video.hasAttribute('src')){
      const start=reduced.matches?0:previewStart[clips[i]]||0
      video.src=mediaRoot+clips[i]+'.mp4'+(start?'#t='+start:'')
@@ -125,160 +142,7 @@ export function setupShowcase(dialog){
     })
    })
   }
-  // Touch and trackpad share the same scroll position and 3D artwork.
-  function nativeTrack(){
-   stage.classList.add('native')
-   function cap(i){
-    const b=document.createElement('button')
-    b.className='reel cap'
-    b.tabIndex=-1
-    b.setAttribute('aria-hidden','true')
-    b.innerHTML=`<img src="/reels/${clips[i]}.jpg" alt="">`
-    b.onclick=()=>step(i===0?1:-1)
-    return b
-   }
-   stage.prepend(cap(count-1))
-   stage.append(cap(0))
-   // Keep the snap boxes flat. Only the artwork moves in perspective.
-   const panels=[...stage.children]
-   const slots=panels.map(panel=>{
-    const slot=document.createElement('div')
-    slot.className='reel-slot'
-    panel.replaceWith(slot)
-    slot.append(panel)
-    return slot
-   })
-   // The view timeline spans 2.5 slots. Older browsers scrub the same
-   // keyframes on the next paint, without measuring the DOM on every scroll.
-   const linked=CSS.supports('animation-timeline: view(x)')
-   let timer,held=false,scrolling=false,paintFrame,pitch
-   function measure(){
-    pitch=(slots[count].offsetLeft-slots[1].offsetLeft)/(count-1)
-   }
-   measure()
-   function depthAt(position){
-    if(linked&&!reduced.matches)return
-    panels.forEach((panel,i)=>{
-     panel.style.setProperty('--still',Math.max(-1,Math.min(0,(i-position)*.4-.5))+'s')
-    })
-   }
-   const at=i=>i*pitch
-   const jump=i=>{
-    stage.scrollTo({left:at(i+1),behavior:'instant'})
-    depthAt(i+1)
-   }
-   function finish(){
-    clearTimeout(timer)
-    if(held||glide||!stage.isConnected||!pitch)return
-    const slot=Math.round(stage.scrollLeft/pitch)
-    const next=wrap(slot-1)
-    scrolling=false
-    if(slot===0||slot===count+1)jump(next)
-    else depthAt(slot)
-    if(next!==index)step(next-index,0,true)
-    else if(current().ended)step(1)
-    else update()
-   }
-   function wait(){
-    clearTimeout(timer)
-    timer=setTimeout(finish,140)
-   }
-   // Own horizontal finger movement, leaving vertical pans to the page.
-   // Disable CSS snapping during the gesture so short swipes work too.
-   let finger,glide=0,suppressClick=false
-   function settleTo(slot){
-    const start=performance.now(),from=stage.scrollLeft,to=at(slot)
-    const duration=reduced.matches?0:Math.min(340,160+Math.abs(to-from)*.85)
-    function tick(now){
-     const t=duration?Math.min(1,Math.max(0,(now-start)/duration)):1
-     stage.scrollLeft=to+(from-to)*(1-t)**3
-     if(t<1){glide=requestAnimationFrame(tick);return}
-     glide=0
-     stage.classList.remove('dragging')
-     finish()
-    }
-    glide=requestAnimationFrame(tick)
-   }
-   function lift(e){
-    const g=finger
-    finger=null
-    held=false
-    if(g?.horizontal){
-     const speed=e.timeStamp-g.time<90?g.speed:0
-     const travel=stage.scrollLeft-g.start
-     const advance=Math.abs(travel)>pitch*.21||Math.abs(speed)>.32&&Math.abs(travel)>12
-     const slot=advance&&e.type!=='touchcancel'?g.slot+Math.sign(travel):g.slot
-     settleTo(Math.max(0,Math.min(count+1,slot)))
-    }else{
-     if(!scrolling&&current().paused&&current().muted&&!reduced.matches)update()
-     wait()
-    }
-   }
-   stage.addEventListener('touchstart',e=>{
-    if(e.touches.length!==1){lift({type:'touchcancel'});return}
-    suppressClick=false
-    held=true
-    clearTimeout(timer)
-    const {clientX:x,clientY:y}=e.touches[0]
-    finger={x,y,last:x,time:e.timeStamp,speed:0}
-   },{passive:true})
-   stage.addEventListener('touchmove',e=>{
-    const g=finger
-    if(!g||!pitch||e.touches.length!==1)return
-    const {clientX:x,clientY:y}=e.touches[0]
-    const dx=g.x-x,dy=g.y-y
-    if(!g.horizontal){
-     if(Math.max(Math.abs(dx),Math.abs(dy))<5)return
-     if(Math.abs(dy)>Math.abs(dx)){finger=null;return}
-     cancelAnimationFrame(glide)
-     glide=0
-     g.horizontal=true
-     suppressClick=true
-     scrolling=true
-     g.start=stage.scrollLeft
-     g.slot=Math.round(g.start/pitch)
-     stage.classList.add('dragging')
-    }
-    if(e.cancelable)e.preventDefault()
-    g.speed=.4*g.speed+.6*(g.last-x)/Math.max(5,e.timeStamp-g.time)
-    g.last=x
-    g.time=e.timeStamp
-    stage.scrollLeft=Math.max(at(g.slot-1),Math.min(at(g.slot+1),g.start+dx))
-   },{passive:false})
-   stage.addEventListener('click',e=>{
-    if(suppressClick&&e.detail){e.preventDefault();e.stopPropagation()}
-   },true)
-   stage.addEventListener('touchend',lift,{passive:true})
-   stage.addEventListener('touchcancel',lift,{passive:true})
-   stage.addEventListener('scroll',()=>{
-    if(!linked&&!reduced.matches&&!paintFrame)paintFrame=requestAnimationFrame(()=>{
-     paintFrame=0
-     if(pitch)depthAt(stage.scrollLeft/pitch)
-    })
-    scrolling=true
-    wait()
-   },{passive:true})
-   stage.addEventListener('scrollend',finish)
-   const resize=new ResizeObserver(()=>{measure();if(!held&&!scrolling)jump(index)})
-   resize.observe(stage)
-   abort.signal.addEventListener('abort',()=>{resize.disconnect();cancelAnimationFrame(glide);cancelAnimationFrame(paintFrame);clearTimeout(timer)})
-   jump(index)
-   return {
-    busy:()=>held||scrolling||!!glide,
-    go(d){
-     scrolling=true
-     stage.scrollTo({left:at(index+1+d),behavior:reduced.matches?'instant':'smooth'})
-     wait()
-    }
-   }
-  }
-  const trackNative=matchMedia('(any-pointer: coarse), (max-width: 760px)').matches?nativeTrack():null
-  function step(d,velocity=0,settled=false){
-   if(trackNative&&d&&!settled){
-    setSound(false)
-    trackNative.go(d)
-    return
-   }
+  function step(d,velocity=0){
    clearTimeout(wheelTimer)
    wheel=null
    cancelAnimationFrame(frame)
@@ -298,17 +162,17 @@ export function setupShowcase(dialog){
     else card.setAttribute('aria-label','Show '+label+' reel '+(i+1))
     if(current&&d&&videos[i].readyState)videos[i].currentTime=reduced.matches?0:previewStart[clips[i]]||0
    })
-   if(focusCard&&!trackNative)cards[index].focus({preventScroll:true})
+   if(focusCard&&!mobile)cards[index].focus({preventScroll:true})
    series.querySelector('small').textContent='0'+(index+1)+' / 0'+count
-   if(trackNative){update();return}
    const start=performance.now()
    // Critically damped motion, starting with the release velocity in reels/s.
    const gap=from-target
-   const speed=Math.max(-6,Math.min(6,velocity))
+   const rate=mobile?15:11
+   const speed=mobile?Math.sign(-gap)*Math.min(Math.abs(gap)*rate,Math.max(0,Math.sign(-gap)*velocity)):Math.max(-6,Math.min(6,velocity))
    function tick(now){
     const t=Math.max(0,now-start)/1000
-    const remaining=(gap+(speed+11*gap)*t)*Math.exp(-11*t)
-    if(t>=.85||reduced.matches){paint(target);return}
+    const remaining=(gap+(speed+rate*gap)*t)*Math.exp(-rate*t)
+    if(t>=(mobile ? .59 : .85)||reduced.matches){paint(target);return}
     paint(target+remaining)
     frame=requestAnimationFrame(tick)
    }
@@ -320,9 +184,9 @@ export function setupShowcase(dialog){
   visibility.observe(stage)
   step(0)
   videos.forEach((video,i)=>{
-   video.onended=()=>{if(i===index&&!drag&&!wheel&&!trackNative?.busy())step(1)}
+   video.onended=()=>{if(i===index&&!drag&&!wheel)step(1)}
    video.ontimeupdate=()=>{
-    if(i===index&&!video.paused&&!watching&&!drag&&!wheel&&!trackNative?.busy()&&video.currentTime>=(previewStart[clips[i]]||0)+7)step(1)
+    if(i===index&&!video.paused&&!watching&&!drag&&!wheel&&video.currentTime>=(previewStart[clips[i]]||0)+7)step(1)
    }
   })
   series.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>step(+b.dataset.step))
@@ -332,7 +196,6 @@ export function setupShowcase(dialog){
    }
   }
   window.addEventListener('pageshow',update,options)
-  if(trackNative)return
   function gesture(now){
    return {base:position,width:cards[0].offsetWidth,last:now,velocity:0,travel:0}
   }
@@ -352,8 +215,66 @@ export function setupShowcase(dialog){
    const target=Math.round(projected)
    step(target-origin,v)
   }
+  if(mobile){
+   // Read finger coordinates only. A single animation frame writes all
+   // transforms, with no scrolling, layout reads or media loads in the drag.
+   function follow(now){
+    if(!drag?.touch||!dragged)return
+    const goal=drag.base+drag.travel
+    const dt=Math.max(1,now-drag.paintTime)
+    drag.paintTime=now
+    const gap=goal-position
+    if(Math.abs(gap)<.0005){paint(goal);frame=0;return}
+    paint(position+gap*(1-Math.exp(-dt/20)))
+    frame=requestAnimationFrame(follow)
+   }
+   function lift(e){
+    if(!drag?.touch)return
+    const g=drag
+    drag=null
+    if(!dragged){
+     if(current().ended)step(1)
+     else if(current().paused&&!reduced.matches)update()
+     return
+    }
+    const speed=e.timeStamp-g.last<90?g.velocity:0
+    const flick=Math.abs(speed)>1.3&&Math.abs(g.travel)>.055
+    const advance=Math.abs(g.travel)>.21||flick
+    const target=e.type==='touchcancel'?Math.round(position):
+     advance?Math.round(g.base)+Math.sign(g.travel):Math.round(g.base)
+    step(target-(index+Math.round((position-index)/count)*count),speed)
+   }
+   stage.addEventListener('touchstart',e=>{
+    if(e.touches.length!==1){lift({type:'touchcancel'});return}
+    const {clientX:x,clientY:y}=e.touches[0]
+    dragged=false
+    drag={...gesture(e.timeStamp),touch:true,x,y}
+   },{passive:true})
+   stage.addEventListener('touchmove',e=>{
+    if(!drag?.touch||e.touches.length!==1)return
+    const dx=drag.x-e.touches[0].clientX
+    if(!dragged){
+     const dy=drag.y-e.touches[0].clientY
+     if(Math.max(Math.abs(dx),Math.abs(dy))<5)return
+     if(Math.abs(dy)>Math.abs(dx)){drag=null;return}
+     dragged=true
+     cancelAnimationFrame(frame)
+     frame=0
+     drag.base=position
+     drag.paintTime=performance.now()-5
+    }
+    const travel=Math.max(-1,Math.min(1,dx/drag.width))
+    const speed=(travel-drag.travel)*1000/Math.max(6,e.timeStamp-drag.last)
+    drag.velocity+=.5*(speed-drag.velocity)
+    drag.last=e.timeStamp
+    drag.travel=travel
+    if(!frame&&!reduced.matches)frame=requestAnimationFrame(follow)
+   },{passive:true})
+   stage.addEventListener('touchend',lift,{passive:true})
+   stage.addEventListener('touchcancel',lift,{passive:true})
+  }
   stage.onpointerdown=e=>{
-   if(!e.isPrimary||e.button!==0)return
+   if(!e.isPrimary||e.button!==0||(mobile&&e.pointerType==='touch'))return
    if(wheel)settle(wheel,e.timeStamp)
    dragged=false
    drag={...gesture(e.timeStamp),id:e.pointerId,x:e.clientX}

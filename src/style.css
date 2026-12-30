@@ -384,46 +384,13 @@ dialog:has(.about) .close{position:fixed;top:14px;right:14px;width:44px;height:4
  }
 }
 
-/* Let iOS scroll the actual reels, including while video is loading. */
-.stage.native{display:flex;position:relative;justify-content:flex-start;align-items:center;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;touch-action:pan-y pinch-zoom;scrollbar-width:none;padding-block:16px;margin-block:-16px;--card:60%;-webkit-user-select:none}
-.stage.native.dragging{scroll-snap-type:none;scroll-behavior:auto}
-.stage.native::-webkit-scrollbar{display:none}
-.native .reel-slot{flex:0 0 var(--card);min-width:0;scroll-snap-align:center;scroll-snap-stop:always}
-.native .reel-slot:first-child{margin-left:calc((100% - var(--card))/2)}
-.native .reel-slot:last-child{margin-right:calc((100% - var(--card))/2)}
-/* The viewport plus one slot equals 250% of a reel. At 10/50/90%
-   the next, current and previous cards are exactly one snap apart. */
-.native .reel-slot{view-timeline:--reel x;view-timeline-inset:5%}
-.native .reel{display:block;width:100%;--depth:0;box-shadow:0 12px 24px -9px #14221b55,0 2px 4px #0002;
- animation:reel-turn 1s linear both paused;animation-delay:var(--still,0s)}
-.native .cap img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
-.native .reel video{filter:none;transform:none}
-.native .reel:after{background:linear-gradient(112deg,#fffd,#ffffff55 30%,#e6eff62b 63%,#fff9);box-shadow:inset 0 0 0 1px #fffe,inset 0 0 18px #fff7;animation:reel-glass 1s linear both paused;animation-delay:inherit}
-.native .reel:not(.watch) span{opacity:0}
-@media(max-width:760px){.stage.native{margin-inline:-5%}}
-@keyframes reel-turn{
- 0%,100%{opacity:0}
- 10%,90%{opacity:1}
- 0%,10%{transform:translateX(-53%) perspective(640px) rotateY(38deg) scale(.82);z-index:0}
- 30%{transform:translateX(-3%) perspective(640px) rotateY(30deg) scale(.87);z-index:5}
- 50%{transform:translateX(0%) perspective(640px) rotateY(0deg) scale(1);z-index:10}
- 70%{transform:translateX(3%) perspective(640px) rotateY(-30deg) scale(.87);z-index:5}
- 90%,100%{transform:translateX(49%) perspective(640px) rotateY(-38deg) scale(.82);z-index:0}
-}
-@keyframes reel-glass{
- 0%,10%,90%,100%{opacity:1}
- 30%,70%{opacity:.34}
- 50%{opacity:0}
-}
-@supports (animation-timeline:view(x)){
- @media(prefers-reduced-motion:no-preference){
-  .native .reel,.native .reel:after{animation-timeline:--reel;animation-duration:auto;animation-play-state:running}
- }
-}
-@media(prefers-reduced-motion:reduce){
- .native .reel,.native .reel:after{animation:reel-turn 1s linear both paused!important;animation-delay:var(--still,0s)!important}
- .native .reel:after{animation-name:reel-glass!important}
-}
+/* A fixed grid keeps the page as the only scrolling surface on phones. */
+.stage.touch-deck{overflow:clip;touch-action:pan-y pinch-zoom;padding-block:16px;margin-block:-16px;-webkit-user-select:none;-webkit-touch-callout:none}
+.touch-deck .reel{width:60%;touch-action:pan-y pinch-zoom;will-change:transform,opacity;box-shadow:0 12px 24px -9px #14221b55,0 2px 4px #0002}
+.touch-deck .reel video{filter:none;transform:none}
+.touch-deck .reel:after{background:linear-gradient(112deg,#fffd,#ffffff55 30%,#e6eff62b 63%,#fff9);box-shadow:inset 0 0 0 1px #fffe,inset 0 0 18px #fff7;will-change:opacity}
+.touch-deck .reel:not(.watch) span{opacity:0}
+@media(max-width:760px){.stage.touch-deck{margin-inline:-5%}}
 .reel .play,.reel.needs-tap span path:not(.play){display:none}
 .reel.needs-tap span .play{display:block}
 .reel.needs-tap span{inset:50% auto auto 50%;translate:-50% -50%;width:52px;height:52px}
