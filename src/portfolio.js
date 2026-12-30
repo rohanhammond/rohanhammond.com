@@ -1,3 +1,5 @@
+import {showcase,setupShowcase} from './showcase.js'
+let disposeShowcase
 const $=s=>document.querySelector(s),num=i=>String(i).padStart(2,'0')
 const projects=[
  ['Michaelia Cash','Shadow AG','hyden','cashForum','mc15','mc5','mc11','mc19','mc18','mc20','mc1'],
@@ -31,7 +33,7 @@ const image=id=>id==='aswath3498'?'<img src="assets/aswath3498.jpg" alt="Aswath 
 const photo=id=>'<button class="photo" data-id="'+id+'">'+image(id)+'</button>'
 const arrow=d=>'<button class="arrow" aria-label="'+(d>0?'Next':'Previous')+'" data-dir="'+d+'"><svg width="26" height="18" viewBox="0 0 26 18" fill="none" stroke="currentColor" stroke-width="1.3" style="transform:scaleX('+d+')"><path d="M1 9H24M16 1L24 9L16 17"/></svg></button>'
 const mail='<a href="mailto:rohan@amalfi.media">Contact ↗</a>',title='<h1>Rohan Hammond</h1>'
-const header='<header id="top"><div><a href="#campaign-media">Work</a><button data-about>Profile</button>'+mail+'</div></header>'
+const header='<header id="top"><div><a href="#showcase">Work</a><button data-about>Profile</button>'+mail+'</div></header>'
 const controls='<div class="controls">'+arrow(-1)+'<span></span>'+arrow(1)+'</div>'
 const archive=projects.slice(0,-2).map(([name,label,id],i)=>({
  name,label,id,index:i,group:i>=20?'Events':i===0?'Office':i<12?'State':'Federal',
@@ -53,16 +55,18 @@ const phone=matchMedia('(max-width: 760px), (max-height: 540px) and (max-width: 
 let v=1,pos=0,active=0,choice=6,observer
 phone.onchange=()=>{
  if(choice!==6)return
- const inWork=$('section').getBoundingClientRect().top<innerHeight/2
+ const anchor=['#campaign-media','#showcase'].find(s=>$(s).getBoundingClientRect().top<innerHeight/2)
  render(6)
- if(inWork)$('section').scrollIntoView({behavior:'instant'})
+ if(anchor)$(anchor).scrollIntoView({behavior:'instant'})
 }
 function render(n){
  choice=n;v=n===6?(phone.matches?1:2):n;pos=0;document.body.className='v'+v
  const intro='<div class="intro">'+title+'</div>'
  const layout=v===1?'<div class="screen"></div>'+intro+controls:
  title+'<div class="triptych">'+photo('hyden')+photo('rh12')+photo('rh28')+'</div>'
- $('main').innerHTML='<div class="hero">'+header+layout+'</div>'+work+footer
+ disposeShowcase?.()
+ $('main').innerHTML='<div class="hero">'+header+layout+'</div>'+showcase+work+footer
+ disposeShowcase=setupShowcase(dialog)
  if(v===1)slide(0)
  observer?.disconnect();observer=new IntersectionObserver(entries=>entries.forEach(e=>{if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}}))
  document.querySelectorAll('article').forEach(el=>observer.observe(el))
