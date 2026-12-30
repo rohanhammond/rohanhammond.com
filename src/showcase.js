@@ -140,10 +140,37 @@ export function setupShowcase(dialog){
    }
    stage.prepend(cap(count-1))
    stage.append(cap(0))
+   // Keep the snap boxes flat. Only the artwork moves in perspective.
+   const panels=[...stage.children]
+   const slots=panels.map(panel=>{
+    const slot=document.createElement('div')
+    slot.className='reel-slot'
+    panel.replaceWith(slot)
+    slot.append(panel)
+    return slot
+   })
+   function depthAt(position){
+    panels.forEach((panel,i)=>{
+     const delta=i-position
+     const amount=Math.min(1,Math.abs(delta))
+     const depth=amount*amount*(3-2*amount)
+     // Pull the wings behind the centre as they pass halfway.
+     const t=Math.max(0,(amount-.42)/.58)
+     const tuck=t*t*(3-2*t)
+     const side=Math.sign(delta)
+     panel.style.setProperty('--depth',depth)
+     panel.style.setProperty('--tilt',side*depth)
+     panel.style.setProperty('--tuck',side*tuck)
+     panel.style.zIndex=Math.round(100*(1-amount))
+    })
+   }
    let timer,held=false,scrolling=false
-   const stride=()=>(cards[count-1].offsetLeft-cards[0].offsetLeft)/(count-1)
+   const stride=()=>(slots[count].offsetLeft-slots[1].offsetLeft)/(count-1)
    const at=i=>i*stride()
-   const jump=i=>stage.scrollTo({left:at(i+1),behavior:'instant'})
+   const jump=i=>{
+    stage.scrollTo({left:at(i+1),behavior:'instant'})
+    depthAt(i+1)
+   }
    function finish(){
     clearTimeout(timer)
     if(held||!stage.isConnected||!stride())return
@@ -151,6 +178,7 @@ export function setupShowcase(dialog){
     const next=wrap(slot-1)
     scrolling=false
     if(slot===0||slot===count+1)jump(next)
+    else depthAt(slot)
     if(next!==index)step(next-index,0,true)
     else if(current().ended)step(1)
     else update()
@@ -169,6 +197,7 @@ export function setupShowcase(dialog){
    stage.addEventListener('touchend',lift,{passive:true})
    stage.addEventListener('touchcancel',lift,{passive:true})
    stage.addEventListener('scroll',()=>{
+    if(!reduced.matches&&stride())depthAt(stage.scrollLeft/stride())
     scrolling=true
     wait()
    },{passive:true})
