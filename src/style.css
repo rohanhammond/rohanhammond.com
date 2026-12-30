@@ -375,3 +375,11 @@ dialog:has(.cinema) .close{background:#0a101699;border-radius:50%;width:44px;hei
  .reelbar svg{width:21px}
  .reel span{width:35px;height:35px;bottom:12px;right:12px}
 }
+@media(prefers-reduced-motion:no-preference){
+ #showcase :where(#story,.series):not(.visible){opacity:0}
+ #showcase :where(#story,.series).visible{animation:rise .85s backwards}
+ #showcase .series.visible{animation-delay:.08s}
+ @media(min-width:761px){
+  #showcase .series.visible + .series.visible{animation-delay:.22s}
+ }
+}

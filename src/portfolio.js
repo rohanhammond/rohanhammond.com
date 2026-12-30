@@ -69,7 +69,7 @@ function render(n){
  disposeShowcase=setupShowcase(dialog)
  if(v===1)slide(0)
  observer?.disconnect();observer=new IntersectionObserver(entries=>entries.forEach(e=>{if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}}))
- document.querySelectorAll('article').forEach(el=>observer.observe(el))
+ document.querySelectorAll('#story, #showcase .series, article').forEach(el=>observer.observe(el))
 }
 function slide(d){
  pos=(pos+d+ids.length)%ids.length
