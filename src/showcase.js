@@ -26,9 +26,9 @@ export function setupShowcase(dialog){
  const modalObserver=new MutationObserver(sync)
  modalObserver.observe(dialog,{attributes:true,attributeFilter:['open']})
  const visibility=new IntersectionObserver(entries=>{
-  for(const entry of entries) entry.target.inView=entry.intersectionRatio>=.32
+  for(const entry of entries) entry.target.inView=entry.intersectionRatio>=(entry.target.classList.contains('native') ? .55 : .32)
   sync()
- },{threshold:[0,.32]})
+ },{threshold:[0,.32,.55]})
  root.querySelectorAll('.series').forEach((series,n)=>{
   const [label,clips]=collections[n]
   const stage=series.querySelector('.stage')
@@ -149,32 +149,29 @@ export function setupShowcase(dialog){
     slot.append(panel)
     return slot
    })
+   // The view timeline spans 2.5 slots. Older browsers scrub the same
+   // keyframes on the next paint, without measuring the DOM on every scroll.
+   const linked=CSS.supports('animation-timeline: view(x)')
+   let timer,held=false,scrolling=false,paintFrame,pitch
+   function measure(){
+    pitch=(slots[count].offsetLeft-slots[1].offsetLeft)/(count-1)
+   }
+   measure()
    function depthAt(position){
+    if(linked&&!reduced.matches)return
     panels.forEach((panel,i)=>{
-     const delta=i-position
-     const amount=Math.min(1,Math.abs(delta))
-     const depth=amount*amount*(3-2*amount)
-     // Pull the wings behind the centre as they pass halfway.
-     const t=Math.max(0,(amount-.42)/.58)
-     const tuck=t*t*(3-2*t)
-     const side=Math.sign(delta)
-     panel.style.setProperty('--depth',depth)
-     panel.style.setProperty('--tilt',side*depth)
-     panel.style.setProperty('--tuck',side*tuck)
-     panel.style.zIndex=Math.round(100*(1-amount))
+     panel.style.setProperty('--still',Math.max(-1,Math.min(0,(i-position)*.4-.5))+'s')
     })
    }
-   let timer,held=false,scrolling=false
-   const stride=()=>(slots[count].offsetLeft-slots[1].offsetLeft)/(count-1)
-   const at=i=>i*stride()
+   const at=i=>i*pitch
    const jump=i=>{
     stage.scrollTo({left:at(i+1),behavior:'instant'})
     depthAt(i+1)
    }
    function finish(){
     clearTimeout(timer)
-    if(held||!stage.isConnected||!stride())return
-    const slot=Math.round(stage.scrollLeft/stride())
+    if(held||!stage.isConnected||!pitch)return
+    const slot=Math.round(stage.scrollLeft/pitch)
     const next=wrap(slot-1)
     scrolling=false
     if(slot===0||slot===count+1)jump(next)
@@ -197,14 +194,17 @@ export function setupShowcase(dialog){
    stage.addEventListener('touchend',lift,{passive:true})
    stage.addEventListener('touchcancel',lift,{passive:true})
    stage.addEventListener('scroll',()=>{
-    if(!reduced.matches&&stride())depthAt(stage.scrollLeft/stride())
+    if(!linked&&!reduced.matches&&!paintFrame)paintFrame=requestAnimationFrame(()=>{
+     paintFrame=0
+     if(pitch)depthAt(stage.scrollLeft/pitch)
+    })
     scrolling=true
     wait()
    },{passive:true})
    stage.addEventListener('scrollend',finish)
-   const resize=new ResizeObserver(()=>{if(!held&&!scrolling)jump(index)})
+   const resize=new ResizeObserver(()=>{measure();if(!held&&!scrolling)jump(index)})
    resize.observe(stage)
-   abort.signal.addEventListener('abort',()=>{resize.disconnect();clearTimeout(timer)})
+   abort.signal.addEventListener('abort',()=>{resize.disconnect();cancelAnimationFrame(paintFrame);clearTimeout(timer)})
    jump(index)
    return {
     busy:()=>held||scrolling,
