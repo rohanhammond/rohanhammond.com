@@ -9,11 +9,7 @@ const stepButton = (d,label) => `<button data-step="${d}" aria-label="${d<0?'Pre
 export const showcase = `<section id="showcase" aria-labelledby="story">
 <h2 id="story">Storytelling first.</h2><div class="pair">
 ${collections.map(([label])=>`<div class="series" role="group" aria-label="${label}" aria-roledescription="carousel">
- <div class="stage">
-  <button class="wing" data-step="-1" tabindex="-1" aria-label="Previous ${label}"><img alt=""></button>
-  <button class="watch" aria-label="Watch ${label} with sound"><video muted playsinline preload="none"></video><span aria-hidden="true">▶</span></button>
-  <button class="wing" data-step="1" tabindex="-1" aria-label="Next ${label}"><img alt=""></button>
- </div>
+ <div class="stage"></div>
  <div class="reelbar">${stepButton(-1,label)}<div><h3>${label}</h3><small aria-live="polite"></small></div>${stepButton(1,label)}</div>
 </div>`).join('')}</div></section>`
 
@@ -34,47 +30,124 @@ export function setupShowcase(dialog){
  },{threshold:[0,.32]})
  root.querySelectorAll('.series').forEach((series,n)=>{
   const [label,clips]=collections[n]
-  const video=series.querySelector('video')
   const stage=series.querySelector('.stage')
-  const wings=stage.querySelectorAll('img')
-  let index=0, start, swiped=false
-  const clip=d=>clips[(index+d+clips.length)%clips.length]
+  const cards=clips.map((id,i)=>{
+   const card=document.createElement('button')
+   card.className='reel'
+   card.innerHTML=`<video muted playsinline preload="none" poster="${asset(id,'jpg')}"></video>
+   <span aria-hidden="true"><svg width="18" height="18" viewBox="0 0 18 18"><path fill="currentColor" d="M5 3.6Q5 2 6.5 2.8L16 8.2Q17.3 9 16 9.8L6.5 15.2Q5 16 5 14.4Z"/></svg></span>`
+   stage.append(card)
+   card.onclick=e=>{
+    if(dragged&&e.detail)return
+    if(i===index)openReel()
+    else step(Math.sign(distance(i,index)))
+   }
+   return card
+  })
+  const videos=cards.map(c=>c.querySelector('video'))
+  const count=clips.length
+  const wrap=x=>((x%count)+count)%count
+  const distance=(i,x)=>wrap(i-x+count/2)-count/2
+  let index=0,position=0,frame,drag,dragged=false,wheelTimer,wheel=0,locked=false
+  function paint(x){
+   position=x
+   cards.forEach((card,i)=>{
+    const delta=distance(i,x),amount=Math.abs(delta),depth=Math.min(1,amount)
+    // Let the two crossing cards fan apart as they trade places.
+    card.style.setProperty('--arc',Math.sign(delta)*Math.sin(depth*Math.PI))
+    card.style.setProperty('--depth',depth)
+    card.style.setProperty('--offset',Math.sign(delta)*Math.min(1.08,amount))
+    card.style.opacity=Math.min(1,Math.max(0,(1.45-amount)*2.25))
+    card.style.zIndex=Math.round((2-amount)*100)
+    card.style.pointerEvents=amount>1.4?'none':'auto'
+   })
+  }
   function update(){
-   if(!stage.inView||document.hidden||dialog.open||reduced.matches){video.pause();return}
-   if(!video.hasAttribute('src'))video.src=asset(clip(0),'mp4')
-   video.muted=true
-   video.play().catch(()=>{})
+   videos.forEach((video,i)=>{
+    if(i!==index||!stage.inView||document.hidden||dialog.open||reduced.matches||drag){
+     video.pause()
+     return
+    }
+    if(!video.hasAttribute('src'))video.src=asset(clips[i],'mp4')
+    video.muted=true
+    if(video.paused)video.play().catch(()=>{})
+   })
+  }
+  function step(d){
+   cancelAnimationFrame(frame)
+   const from=position
+   const target=index+Math.round((from-index)/count)*count+d
+   index=wrap(target)
+   const focusCard=cards.includes(document.activeElement)
+   cards.forEach((card,i)=>{
+    const current=i===index
+    card.classList.toggle('watch',current)
+    card.tabIndex=current?0:-1
+    card.setAttribute('aria-label',current?'Watch '+label+' with sound':'Show '+label+' reel '+(i+1))
+    if(current&&d&&videos[i].readyState)videos[i].currentTime=0
+   })
+   if(focusCard)cards[index].focus({preventScroll:true})
+   series.querySelector('small').textContent='0'+(index+1)+' / 0'+count
+   const start=performance.now()
+   function tick(now){
+    const t=reduced.matches?1:Math.min(1,(now-start)/480)
+    paint(from+(target-from)*(1-(1-t)**4))
+    if(t<1)frame=requestAnimationFrame(tick)
+   }
+   if(reduced.matches||from===target)paint(target)
+   else frame=requestAnimationFrame(tick)
+   update()
   }
   players.push(update)
   visibility.observe(stage)
-  function step(d){
-   index=(index+d+clips.length)%clips.length
-   video.removeAttribute('src')
-   video.poster=asset(clip(0),'jpg')
-   video.load()
-   wings[0].src=asset(clip(-1),'jpg')
-   wings[1].src=asset(clip(1),'jpg')
-   series.querySelector('small').textContent='0'+(index+1)+' / 0'+clips.length
-   if(d&&!reduced.matches)video.animate([{opacity:.4,transform:'translateX('+d*12+'%)'},{opacity:1,transform:'none'}],{duration:420,easing:'cubic-bezier(.2,.7,.2,1)'})
-   update()
-  }
   step(0)
-  video.onended=()=>step(1)
+  videos.forEach((video,i)=>video.onended=()=>{if(i===index&&!drag)step(1)})
   series.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>step(+b.dataset.step))
   series.onkeydown=e=>{
    if(['ArrowLeft','ArrowRight'].includes(e.key)){
     e.preventDefault();e.stopPropagation();step(e.key==='ArrowRight'?1:-1)
    }
   }
-  stage.onpointerdown=e=>{start=e.clientX;swiped=false}
-  stage.onpointercancel=()=>{start=undefined}
-  stage.onpointerup=e=>{
-   if(Math.abs(e.clientX-start)>32){swiped=true;step(e.clientX<start?1:-1)}
-   start=undefined
+  stage.onpointerdown=e=>{
+   if(!e.isPrimary||e.button!==0)return
+   dragged=false
+   drag={id:e.pointerId,x:e.clientX,base:position,width:cards[0].offsetWidth}
   }
-  stage.addEventListener('click',e=>{if(swiped&&e.detail)e.stopImmediatePropagation()},true)
-  series.querySelector('.watch').onclick=()=>{
-   viewer.innerHTML=`<video class="cinema" aria-label="${label}" controls playsinline poster="${video.poster}" src="https://pub-44f737fca8834fddaf1698ca1ceca309.r2.dev/media/showcase-v1/${clip(0)}.mp4"></video>`
+  stage.onpointermove=e=>{
+   if(drag?.id!==e.pointerId)return
+   const dx=drag.x-e.clientX
+   if(!dragged){
+    if(Math.abs(dx)<6)return
+    dragged=true
+    stage.setPointerCapture(e.pointerId)
+    drag.base=position
+    cancelAnimationFrame(frame)
+    update()
+   }
+   if(!reduced.matches)paint(drag.base+Math.max(-1,Math.min(1,dx/(drag.width*.82))))
+  }
+  function release(e){
+   if(drag?.id!==e.pointerId)return
+   const dx=drag.x-e.clientX
+   const move=e.type==='pointerup'&&Math.abs(dx)>Math.min(48,drag.width*.2)
+   drag=null
+   if(dragged)step(move?Math.sign(dx):0)
+   else if(videos[index].ended)step(1)
+  }
+  stage.onpointerup=stage.onpointercancel=stage.onlostpointercapture=release
+  stage.addEventListener('wheel',e=>{
+   if(e.ctrlKey||Math.abs(e.deltaX)<=Math.abs(e.deltaY))return
+   e.preventDefault()
+   clearTimeout(wheelTimer)
+   wheelTimer=setTimeout(()=>{wheel=0;locked=false},160)
+   if(locked||drag)return
+   wheel+=e.deltaX*(e.deltaMode===1?16:1)
+   if(Math.abs(wheel)>=24){locked=true;step(Math.sign(wheel))}
+  },{passive:false})
+  abort.signal.addEventListener('abort',()=>{clearTimeout(wheelTimer);cancelAnimationFrame(frame)})
+  function openReel(){
+   const video=videos[index]
+   viewer.innerHTML=`<video class="cinema" aria-label="${label}" controls playsinline poster="${video.poster}" src="https://pub-44f737fca8834fddaf1698ca1ceca309.r2.dev/media/showcase-v1/${clips[index]}.mp4"></video>`
    dialog.showModal()
    const player=viewer.firstElementChild
    player.play().catch(()=>{})
