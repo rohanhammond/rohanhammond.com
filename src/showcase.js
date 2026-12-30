@@ -53,15 +53,17 @@ export function setupShowcase(dialog){
   const count=clips.length
   const wrap=x=>((x%count)+count)%count
   const distance=(i,x)=>wrap(i-x+count/2)-count/2
-  let index=0,position=0,frame,drag,dragged=false,wheelTimer,wheel=0,locked=false
+  let index=0,position=0,frame,drag,dragged=false,wheelTimer,wheel
   function paint(x){
    position=x
    cards.forEach((card,i)=>{
     const delta=distance(i,x),amount=Math.abs(delta),depth=Math.min(1,amount)
-    // Let the two crossing cards fan apart as they trade places.
-    card.style.setProperty('--arc',Math.sign(delta)*Math.sin(depth*Math.PI))
-    card.style.setProperty('--depth',depth)
-    card.style.setProperty('--offset',Math.sign(delta)*Math.min(1.08,amount))
+    // Meet edge to edge before swapping layers, then tuck behind the centre.
+    const t=Math.max(0,(depth-.5)*2)
+    const rest=t*t*(3-2*t)
+    card.style.setProperty('--depth',depth*depth*(3-2*depth))
+    card.style.setProperty('--rest',Math.sign(delta)*rest)
+    card.style.setProperty('--offset',delta*(1-rest))
     card.style.opacity=Math.min(1,Math.max(0,(1.45-amount)*2.25))
     card.style.zIndex=Math.round((2-amount)*100)
     card.style.pointerEvents=amount>1.4?'none':'auto'
@@ -101,7 +103,9 @@ export function setupShowcase(dialog){
     })
    })
   }
-  function step(d){
+  function step(d,velocity=0){
+   clearTimeout(wheelTimer)
+   wheel=null
    cancelAnimationFrame(frame)
    const from=position
    const target=index+Math.round((from-index)/count)*count+d
@@ -122,10 +126,15 @@ export function setupShowcase(dialog){
    if(focusCard)cards[index].focus({preventScroll:true})
    series.querySelector('small').textContent='0'+(index+1)+' / 0'+count
    const start=performance.now()
+   // Critically damped motion, starting with the release velocity in reels/s.
+   const gap=from-target
+   const speed=Math.max(-6,Math.min(6,velocity))
    function tick(now){
-    const t=reduced.matches?1:Math.min(1,(now-start)/480)
-    paint(from+(target-from)*(1-(1-t)**4))
-    if(t<1)frame=requestAnimationFrame(tick)
+    const t=Math.max(0,now-start)/1000
+    const remaining=(gap+(speed+11*gap)*t)*Math.exp(-11*t)
+    if(t>=.85||reduced.matches){paint(target);return}
+    paint(target+remaining)
+    frame=requestAnimationFrame(tick)
    }
    if(reduced.matches||from===target)paint(target)
    else frame=requestAnimationFrame(tick)
@@ -135,9 +144,9 @@ export function setupShowcase(dialog){
   visibility.observe(stage)
   step(0)
   videos.forEach((video,i)=>{
-   video.onended=()=>{if(i===index&&!drag)step(1)}
+   video.onended=()=>{if(i===index&&!drag&&!wheel)step(1)}
    video.ontimeupdate=()=>{
-    if(i===index&&!video.paused&&!watching&&!drag&&video.currentTime>=(previewStart[clips[i]]||0)+7)step(1)
+    if(i===index&&!video.paused&&!watching&&!drag&&!wheel&&video.currentTime>=(previewStart[clips[i]]||0)+7)step(1)
    }
   })
   series.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>step(+b.dataset.step))
@@ -146,31 +155,52 @@ export function setupShowcase(dialog){
     e.preventDefault();e.stopPropagation();step(e.key==='ArrowRight'?1:-1)
    }
   }
+  function gesture(now){
+   return {base:position,width:cards[0].offsetWidth,last:now,velocity:0,travel:0}
+  }
+  function track(g,travel,now){
+   const dt=Math.max(5,now-g.last)
+   const speed=(travel-g.travel)*1000/dt
+   g.velocity+=Math.min(1,dt/55)*(speed-g.velocity)
+   g.last=now
+   g.travel=travel
+   if(!reduced.matches)paint(g.base+travel)
+  }
+  function settle(g,now){
+   const v=g.velocity*Math.exp(-Math.max(0,now-g.last-35)/65)
+   const coast=Math.max(-.42,Math.min(.42,v*.17))
+   const origin=index+Math.round((position-index)/count)*count
+   const projected=g.base+g.travel+coast
+   const target=Math.round(projected)
+   step(target-origin,v)
+  }
   stage.onpointerdown=e=>{
    if(!e.isPrimary||e.button!==0)return
+   if(wheel)settle(wheel,e.timeStamp)
    dragged=false
-   drag={id:e.pointerId,x:e.clientX,base:position,width:cards[0].offsetWidth}
+   drag={...gesture(e.timeStamp),id:e.pointerId,x:e.clientX}
   }
   stage.onpointermove=e=>{
    if(drag?.id!==e.pointerId)return
    const dx=drag.x-e.clientX
    if(!dragged){
-    if(Math.abs(dx)<6)return
+    if(Math.abs(dx)<5)return
     dragged=true
     stage.setPointerCapture(e.pointerId)
     drag.base=position
     cancelAnimationFrame(frame)
     update()
    }
-   if(!reduced.matches)paint(drag.base+Math.max(-1,Math.min(1,dx/(drag.width*.82))))
+   track(drag,dx/drag.width,e.timeStamp)
   }
   function release(e){
    if(drag?.id!==e.pointerId)return
-   const dx=drag.x-e.clientX
-   const move=e.type==='pointerup'&&Math.abs(dx)>Math.min(48,drag.width*.2)
+   const g=drag
    drag=null
-   if(dragged)step(move?Math.sign(dx):0)
-   else if(videos[index].ended)step(1)
+   if(dragged){
+    if(e.type==='pointerup')settle(g,e.timeStamp)
+    else step(0)
+   }else if(videos[index].ended)step(1)
   }
   stage.onpointerup=stage.onpointercancel=release
   // Touch starts with implicit capture on the card. Its loss bubbles here
@@ -179,11 +209,16 @@ export function setupShowcase(dialog){
   stage.addEventListener('wheel',e=>{
    if(e.ctrlKey||Math.abs(e.deltaX)<=Math.abs(e.deltaY))return
    e.preventDefault()
+   if(drag)return
+   if(!wheel){
+    cancelAnimationFrame(frame)
+    wheel=gesture(e.timeStamp-16)
+   }
+   // Trackpad events already include momentum. Follow them until they stop.
+   const dx=e.deltaX*(e.deltaMode===1?16:1)
+   track(wheel,wheel.travel+dx/wheel.width,e.timeStamp)
    clearTimeout(wheelTimer)
-   wheelTimer=setTimeout(()=>{wheel=0;locked=false},160)
-   if(locked||drag)return
-   wheel+=e.deltaX*(e.deltaMode===1?16:1)
-   if(Math.abs(wheel)>=24){locked=true;step(Math.sign(wheel))}
+   wheelTimer=setTimeout(()=>settle(wheel,wheel.last+70),85)
   },{passive:false})
   abort.signal.addEventListener('abort',()=>{clearTimeout(wheelTimer);cancelAnimationFrame(frame)})
 
