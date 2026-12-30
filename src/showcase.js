@@ -263,13 +263,15 @@ export function setupShowcase(dialog){
      drag.base=position
      drag.paintTime=performance.now()-5
     }
+    // Cancel Safari's sideways page pan only after locking to a reel.
+    if(e.cancelable)e.preventDefault()
     const travel=Math.max(-1,Math.min(1,dx/drag.width))
     const speed=(travel-drag.travel)*1000/Math.max(6,e.timeStamp-drag.last)
     drag.velocity+=.5*(speed-drag.velocity)
     drag.last=e.timeStamp
     drag.travel=travel
     if(!frame&&!reduced.matches)frame=requestAnimationFrame(follow)
-   },{passive:true})
+   },{passive:false})
    stage.addEventListener('touchend',lift,{passive:true})
    stage.addEventListener('touchcancel',lift,{passive:true})
   }

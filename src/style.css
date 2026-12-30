@@ -384,6 +384,10 @@ dialog:has(.about) .close{position:fixed;top:14px;right:14px;width:44px;height:4
  }
 }
 
+@media (any-pointer:coarse), (max-width:760px){
+ html,body{overscroll-behavior-x:none;overflow-x:clip}
+ main{max-width:100%;overflow-x:clip}
+}
 /* A fixed grid keeps the page as the only scrolling surface on phones. */
 .stage.touch-deck{overflow:clip;touch-action:pan-y pinch-zoom;padding-block:16px;margin-block:-16px;-webkit-user-select:none;-webkit-touch-callout:none}
 .touch-deck .reel{width:60%;touch-action:pan-y pinch-zoom;will-change:transform,opacity;box-shadow:0 12px 24px -9px #14221b55,0 2px 4px #0002}
