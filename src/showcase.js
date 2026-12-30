@@ -2,7 +2,8 @@ const collections = [
   ['Piece to camera', ['un', 'discrimination', 'matari', 'workers']],
   ['Animation', ['government', 'christmas', 'lies', 'netzero']]
 ]
-const asset = (id, ext) => '/reels/' + id + '.' + ext
+const mediaRoot='https://pub-44f737fca8834fddaf1698ca1ceca309.r2.dev/media/inline-v1/'
+const previewStart={government:7.5,christmas:.2,lies:9.5,netzero:2.8}
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 const stepButton = (d,label) => `<button data-step="${d}" aria-label="${d<0?'Previous':'Next'} ${label} reel">
 <svg width="25" height="18" viewBox="0 0 26 18" fill="none" stroke="currentColor" stroke-width="1.4" style="transform:scaleX(${d})"><path d="M1 9H24M16 1L24 9L16 17"/></svg></button>`
@@ -17,7 +18,7 @@ export function setupShowcase(dialog){
  const root=document.querySelector('#showcase')
  const abort=new AbortController()
  const options={signal:abort.signal}
- const viewer=dialog.querySelector('.viewer')
+ let audible=null
  const players=[]
  const sync=()=>players.forEach(update=>update())
  document.addEventListener('visibilitychange',sync,options)
@@ -34,12 +35,16 @@ export function setupShowcase(dialog){
   const cards=clips.map((id,i)=>{
    const card=document.createElement('button')
    card.className='reel'
-   card.innerHTML=`<video muted playsinline preload="none" poster="${asset(id,'jpg')}"></video>
-   <span aria-hidden="true"><svg width="18" height="18" viewBox="0 0 18 18"><path fill="currentColor" d="M5 3.6Q5 2 6.5 2.8L16 8.2Q17.3 9 16 9.8L6.5 15.2Q5 16 5 14.4Z"/></svg></span>`
+   card.innerHTML=`<video muted playsinline preload="none" poster="/reels/${id}.jpg"></video>
+   <span aria-hidden="true"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M3 9h4l5-4v14l-5-4H3Z"/>
+    <path class="silent" d="m16 10 5 5m0-5-5 5"/>
+    <path class="sound" d="M16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>
+   </svg></span>`
    stage.append(card)
    card.onclick=e=>{
     if(dragged&&e.detail)return
-    if(i===index)openReel()
+    if(i===index)toggleSound()
     else step(Math.sign(distance(i,index)))
    }
    return card
@@ -62,29 +67,57 @@ export function setupShowcase(dialog){
     card.style.pointerEvents=amount>1.4?'none':'auto'
    })
   }
+  let watching=false
+  const current=()=>videos[index]
+  function setSound(on){
+   const video=current()
+   video.muted=!on
+   if(on)audible=setSound
+   else if(audible===setSound)audible=null
+   cards[index].classList.toggle('audible',on)
+   cards[index].setAttribute('aria-label',(on?'Mute ':'Unmute ')+label+' reel')
+  }
+  function toggleSound(){
+   const on=current().muted
+   if(on&&audible)audible(false)
+   watching=true
+   setSound(on)
+   update()
+  }
   function update(){
+   const visible=stage.inView&&!document.hidden&&!dialog.open
+   if(!visible&&audible===setSound)setSound(false)
    videos.forEach((video,i)=>{
-    if(i!==index||!stage.inView||document.hidden||dialog.open||reduced.matches||drag){
+    if(i!==index||!visible||(reduced.matches&&!watching)||dragged&&drag){
      video.pause()
      return
     }
-    if(!video.hasAttribute('src'))video.src=asset(clips[i],'mp4')
-    video.muted=true
-    if(video.paused)video.play().catch(()=>{})
+    if(!video.hasAttribute('src')){
+     const start=reduced.matches?0:previewStart[clips[i]]||0
+     video.src=mediaRoot+clips[i]+'.mp4'+(start?'#t='+start:'')
+    }
+    if(video.paused)video.play().catch(error=>{
+     if(error.name==='NotAllowedError'&&i===index)setSound(false)
+    })
    })
   }
   function step(d){
    cancelAnimationFrame(frame)
    const from=position
    const target=index+Math.round((from-index)/count)*count+d
+   if(d){
+    setSound(false)
+    watching=false
+   }
    index=wrap(target)
    const focusCard=cards.includes(document.activeElement)
    cards.forEach((card,i)=>{
     const current=i===index
     card.classList.toggle('watch',current)
     card.tabIndex=current?0:-1
-    card.setAttribute('aria-label',current?'Watch '+label+' with sound':'Show '+label+' reel '+(i+1))
-    if(current&&d&&videos[i].readyState)videos[i].currentTime=0
+    if(current)setSound(!videos[i].muted)
+    else card.setAttribute('aria-label','Show '+label+' reel '+(i+1))
+    if(current&&d&&videos[i].readyState)videos[i].currentTime=reduced.matches?0:previewStart[clips[i]]||0
    })
    if(focusCard)cards[index].focus({preventScroll:true})
    series.querySelector('small').textContent='0'+(index+1)+' / 0'+count
@@ -101,7 +134,12 @@ export function setupShowcase(dialog){
   players.push(update)
   visibility.observe(stage)
   step(0)
-  videos.forEach((video,i)=>video.onended=()=>{if(i===index&&!drag)step(1)})
+  videos.forEach((video,i)=>{
+   video.onended=()=>{if(i===index&&!drag)step(1)}
+   video.ontimeupdate=()=>{
+    if(i===index&&!video.paused&&!watching&&!drag&&video.currentTime>=(previewStart[clips[i]]||0)+7)step(1)
+   }
+  })
   series.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>step(+b.dataset.step))
   series.onkeydown=e=>{
    if(['ArrowLeft','ArrowRight'].includes(e.key)){
@@ -145,14 +183,7 @@ export function setupShowcase(dialog){
    if(Math.abs(wheel)>=24){locked=true;step(Math.sign(wheel))}
   },{passive:false})
   abort.signal.addEventListener('abort',()=>{clearTimeout(wheelTimer);cancelAnimationFrame(frame)})
-  function openReel(){
-   const video=videos[index]
-   viewer.innerHTML=`<video class="cinema" aria-label="${label}" controls playsinline poster="${video.poster}" src="https://pub-44f737fca8834fddaf1698ca1ceca309.r2.dev/media/showcase-v1/${clips[index]}.mp4"></video>`
-   dialog.showModal()
-   const player=viewer.firstElementChild
-   player.play().catch(()=>{})
-   dialog.addEventListener('close',()=>{player.pause();player.remove()},{once:true})
-  }
+
  })
  return ()=>{abort.abort();visibility.disconnect();modalObserver.disconnect();root.querySelectorAll('video').forEach(v=>v.pause())}
 }
