@@ -38,6 +38,7 @@ export function setupShowcase(dialog){
    const card=document.createElement('button')
    card.className='reel'
    card.innerHTML=`<video muted playsinline webkit-playsinline preload="none" poster="/reels/${id}.jpg"></video>
+   ${mobile?`<img class="reel-poster" src="/reels/${id}.jpg" alt="">`:''}
    <span aria-hidden="true"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
     <path class="play" fill="currentColor" d="M7 4L20 12L7 20Z"/>
     <path d="M3 9h4l5-4v14l-5-4H3Z"/>
@@ -181,6 +182,14 @@ export function setupShowcase(dialog){
    video.playsInline=true
    video.onplaying=()=>{
     cards[i].classList.remove('needs-tap')
+    if(mobile){
+     // Safari may remove its native poster before the first decoded frame.
+     const reveal=()=>{
+      if(i===index&&!video.paused)cards[i].classList.add('has-frame')
+     }
+     if(video.requestVideoFrameCallback)video.requestVideoFrameCallback(reveal)
+     else requestAnimationFrame(reveal)
+    }
     if(i===index)setSound(!video.muted)
    }
    video.onpause=()=>{
@@ -196,7 +205,8 @@ export function setupShowcase(dialog){
    const visible=stage.inView&&!document.hidden&&!dialog.open
    if(!visible&&audible===setSound)setSound(false)
    videos.forEach((video,i)=>{
-    if(i!==index||!visible||(reduced.matches&&!watching)||(dragged&&drag)||(flight&&!watching)){
+    if(i!==index||!visible||(reduced.matches&&!watching)||(!mobile&&dragged&&drag)||(flight&&!watching&&video.paused)){
+     if(mobile&&i!==index)cards[i].classList.remove('has-frame')
      video.autoplay=false
      video.pause()
      if(visible&&i===index&&reduced.matches&&!watching)needsTap(video,i)
@@ -356,7 +366,6 @@ export function setupShowcase(dialog){
      cancelAnimationFrame(frame)
      frame=0
      interrupt()
-     current().pause()
      drag.base=position
      drag.paintTime=performance.now()
      drag.visibleSpeed=0
