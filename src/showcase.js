@@ -66,6 +66,22 @@ export function setupShowcase(dialog){
   const wrap=x=>((x%count)+count)%count
   const distance=(i,x)=>wrap(i-x+count/2)-count/2
   let index=0,position=0,frame,drag,dragged=false,wheelTimer,wheel
+  // One continuous arc moves both cards from the first pixel of a swipe.
+  function pose(delta){
+   const a=Math.abs(delta),d=Math.min(1,a),side=Math.sign(delta)
+   const turn=Math.sin(d*Math.PI/2)
+   const bend=Math.sin(d*Math.PI)
+   const shift=d*(1.8-.8*d)
+   const x=side*(shift*(side>0?43:46)+Math.max(0,a-1)*95)
+   const angle=side*(42*turn+18*bend*bend)
+   const scale=1-.18*turn-.065*bend*bend
+   return {
+    transform:`translate3d(${x}%,0,0) perspective(640px) rotateY(${angle}deg) scale(${scale})`,
+    opacity:Math.max(0,Math.min(1,(1.25-a)*4)),
+    glass:turn*turn,
+    icon:Math.max(0,1-3*turn*turn)
+   }
+  }
   function paint(x){
    position=x
    cards.forEach((card,i)=>{
@@ -78,18 +94,12 @@ export function setupShowcase(dialog){
       }
       return
      }
-     // Keep the same four surfaces throughout the loop. Only an invisible
-     // card changes sides. The front pair clear each other before swapping.
-     const side=Math.sign(delta)
-     const turn=Math.sin(depth*Math.PI/2)
-     const shift=Math.sin(Math.min(1,amount/.63)*Math.PI/2)
-     const offset=side*(shift*(side>0?43:46)+Math.max(0,amount-1)*100)
-     const scale=1-.18*turn-.03*Math.sin(depth*Math.PI)
-     card.style.transform=`translateX(${offset}%) perspective(640px) rotateY(${side*42*turn}deg) scale(${scale})`
-     card.style.opacity=Math.max(0,Math.min(1,(1.25-amount)*4))
+     const p=pose(delta)
+     card.style.transform=p.transform
+     card.style.opacity=p.opacity
      card.style.zIndex=amount<.5?'2':'1'
-     glass[i].style.opacity=turn*turn
-     icons[i].style.opacity=Math.max(0,1-3*turn*turn)
+     glass[i].style.opacity=p.glass
+     icons[i].style.opacity=p.icon
      card.style.pointerEvents='auto'
      return
     }
@@ -104,7 +114,45 @@ export function setupShowcase(dialog){
     card.style.pointerEvents=amount>1.4?'none':'auto'
    })
   }
-  let watching=false
+  let watching=false,flight=null,restart=null
+  // Let the browser interpolate the release on its own animation clock.
+  // A new drag can pick up the exact point reached by the previous one.
+  function interrupt(){
+   if(!flight)return
+   const {animations,at,duration}=flight
+   flight=null
+   const elapsed=animations[0].currentTime||0
+   animations.forEach(anim=>anim.cancel())
+   paint(at(Math.min(1,elapsed/duration)))
+  }
+  function glide(from,to,velocity){
+   const gap=to-from
+   const duration=290+130*Math.min(1,Math.abs(gap))
+   const tangent=Math.sign(gap)*Math.min(Math.abs(gap)*2.5,
+    Math.max(0,Math.sign(gap)*velocity)*duration/1000)
+   const at=u=>to-(1-u)**3*(gap*(1+3*u+6*u*u)-tangent*u*(1+3*u))
+   const animations=[]
+   const timing={duration,fill:"backwards"}
+   paint(to)
+   for(const [i,card] of cards.entries()){
+    const poses=Array.from({length:21},(_,n)=>{
+     const delta=distance(i,at(n/20))
+     return {...pose(delta),zIndex:Math.abs(delta)<.5?2:1}
+    })
+    if(!poses.some(p=>p.opacity))continue
+    animations.push(card.animate(poses.map(({transform,opacity})=>({transform,opacity})),timing))
+    animations.push(card.animate(poses.map(({zIndex})=>({zIndex})),timing))
+    animations.push(glass[i].animate(poses.map(p=>({opacity:p.glass})),timing))
+    animations.push(icons[i].animate(poses.map(p=>({opacity:p.icon})),timing))
+   }
+   flight={animations,at,duration}
+   animations[0].onfinish=()=>{
+    if(flight?.animations!==animations)return
+    flight=null
+    update()
+   }
+  }
+  abort.signal.addEventListener('abort',interrupt)
   const current=()=>videos[index]
   function setSound(on){
    const video=current()
@@ -136,24 +184,30 @@ export function setupShowcase(dialog){
     if(i===index)setSound(!video.muted)
    }
    video.onpause=()=>{
-    if(mobile&&stage.inView&&!document.hidden&&!dialog.open&&!video.ended&&!drag&&!abort.signal.aborted)needsTap(video,i)
+    if(mobile&&stage.inView&&!document.hidden&&!dialog.open&&!video.ended&&!drag&&!flight&&!abort.signal.aborted)needsTap(video,i)
    }
   })
+  function loadReel(video,i){
+   if(video.hasAttribute('src'))return
+   const start=reduced.matches?0:previewStart[clips[i]]||0
+   video.src=mediaRoot+clips[i]+'.mp4'+(start?'#t='+start:'')
+  }
   function update(){
    const visible=stage.inView&&!document.hidden&&!dialog.open
    if(!visible&&audible===setSound)setSound(false)
    videos.forEach((video,i)=>{
-    if(i!==index||!visible||(reduced.matches&&!watching)||!mobile&&dragged&&drag){
+    if(i!==index||!visible||(reduced.matches&&!watching)||(dragged&&drag)||(flight&&!watching)){
      video.autoplay=false
      video.pause()
      if(visible&&i===index&&reduced.matches&&!watching)needsTap(video,i)
      return
     }
-    video.autoplay=!!mobile&&!watching
-    if(!video.hasAttribute('src')){
-     const start=reduced.matches?0:previewStart[clips[i]]||0
-     video.src=mediaRoot+clips[i]+'.mp4'+(start?'#t='+start:'')
+    if(restart===video){
+     if(video.readyState)video.currentTime=reduced.matches?0:previewStart[clips[i]]||0
+     restart=null
     }
+    video.autoplay=!!mobile&&!watching
+    loadReel(video,i)
     if(video.paused)video.play().catch(error=>{
      if(error.name!=='AbortError')needsTap(video,i)
     })
@@ -163,6 +217,7 @@ export function setupShowcase(dialog){
    clearTimeout(wheelTimer)
    wheel=null
    cancelAnimationFrame(frame)
+   interrupt()
    const from=position
    const target=index+Math.round((from-index)/count)*count+d
    if(d){
@@ -177,28 +232,29 @@ export function setupShowcase(dialog){
     card.tabIndex=current?0:-1
     if(current)setSound(!videos[i].muted)
     else card.setAttribute('aria-label','Show '+label+' reel '+(i+1))
-    if(current&&d&&videos[i].readyState)videos[i].currentTime=reduced.matches?0:previewStart[clips[i]]||0
+    if(current&&d)restart=videos[i]
    })
    if(focusCard&&!mobile)cards[index].focus({preventScroll:true})
    series.querySelector('small').textContent='0'+(index+1)+' / 0'+count
+   if(mobile&&!reduced.matches&&Math.abs(from-target)>.001){
+    glide(from,target,velocity)
+    if(stage.inView&&d){
+     current().preload='metadata'
+     loadReel(current(),index)
+    }
+    update()
+    return
+   }
    const start=performance.now()
-   // The desktop spring and mobile ease both use reels per second.
-   const gap=from-target
-   const rate=11,duration=mobile ? .48 : .85
-   const speed=mobile?Math.sign(-gap)*Math.min(Math.abs(gap)*2.5/duration,Math.max(0,Math.sign(-gap)*velocity)):Math.max(-6,Math.min(6,velocity))
+   const gap=from-target,speed=Math.max(-6,Math.min(6,velocity))
    function tick(now){
     const t=Math.max(0,now-start)/1000
-    // A quintic ease preserves the last visible speed at lift, with no
-    // acceleration jump at either end. Bound the tangent to avoid overshoot.
-    const u=Math.min(1,t/duration)
-    const remaining=mobile
-     ? (1-u)**3*(gap*(1+3*u+6*u*u)+speed*duration*u*(1+3*u))
-     : (gap+(speed+rate*gap)*t)*Math.exp(-rate*t)
-    if(t>=duration||reduced.matches){paint(target);return}
+    const remaining=(gap+(speed+11*gap)*t)*Math.exp(-11*t)
+    if(t>=.85||reduced.matches){paint(target);return}
     paint(target+remaining)
     frame=requestAnimationFrame(tick)
    }
-   if(reduced.matches||from===target)paint(target)
+   if(mobile||reduced.matches||from===target)paint(target)
    else frame=requestAnimationFrame(tick)
    update()
   }
@@ -208,7 +264,7 @@ export function setupShowcase(dialog){
   videos.forEach((video,i)=>{
    video.onended=()=>{if(i===index&&!drag&&!wheel)step(1)}
    video.ontimeupdate=()=>{
-    if(i===index&&!video.paused&&!watching&&!drag&&!wheel&&video.currentTime>=(previewStart[clips[i]]||0)+7)step(1)
+    if(i===index&&!flight&&!video.paused&&!watching&&!drag&&!wheel&&video.currentTime>=(previewStart[clips[i]]||0)+7)step(1)
    }
   })
   series.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>step(+b.dataset.step))
@@ -243,7 +299,7 @@ export function setupShowcase(dialog){
    function follow(now){
     const g=drag
     if(!g?.touch||!dragged)return
-    const time=now-13
+    const time=now-8
     const path=g.path
     while(path.length>2&&path[1].time<=time)path.shift()
     const [a,b]=path
@@ -299,6 +355,8 @@ export function setupShowcase(dialog){
      dragged=true
      cancelAnimationFrame(frame)
      frame=0
+     interrupt()
+     current().pause()
      drag.base=position
      drag.paintTime=performance.now()
      drag.visibleSpeed=0
@@ -306,7 +364,7 @@ export function setupShowcase(dialog){
     }
     // Cancel Safari's sideways page pan only after locking to a reel.
     if(e.cancelable)e.preventDefault()
-    const travel=Math.max(-1,Math.min(1,dx/drag.width))
+    const travel=Math.max(-1,Math.min(1,dx/(drag.width*.82)))
     const speed=(travel-drag.travel)*1000/Math.max(6,e.timeStamp-drag.last)
     drag.velocity+=.5*(speed-drag.velocity)
     drag.last=e.timeStamp
@@ -330,6 +388,7 @@ export function setupShowcase(dialog){
     if(Math.abs(dx)<5)return
     dragged=true
     stage.setPointerCapture(e.pointerId)
+    interrupt()
     drag.base=position
     cancelAnimationFrame(frame)
     update()
@@ -355,6 +414,7 @@ export function setupShowcase(dialog){
    if(drag)return
    if(!wheel){
     cancelAnimationFrame(frame)
+    interrupt()
     wheel=gesture(e.timeStamp-16)
    }
    // Trackpad events already include momentum. Follow them until they stop.
